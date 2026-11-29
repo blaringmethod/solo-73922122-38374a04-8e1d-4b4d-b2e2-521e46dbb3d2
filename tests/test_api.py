@@ -209,3 +209,55 @@ class TestConcurrency:
         conn = db.connect(path)
         assert service.get_interview(conn, 1)["used_ms"] == 100
         conn.close()
+
+
+class TestReplayOnAiredSegment:
+    """已播片段再次办单：受理只写单据，不重复占额；结单 / 撤单也不动额度。"""
+
+    def test_replay_after_broadcast_flow(self, client):
+        make_interview(client, quota_ms=1000)
+        first = client.post(
+            "/orders", json={"interview_id": 1, "segments": [{"start_ms": 0, "end_ms": 600}]}
+        ).json()
+        client.post(
+            f"/orders/{first['id']}/settlement",
+            json={"segments": [{"start_ms": 0, "end_ms": 400}]},
+        )
+        used_before = client.get("/interviews/1").json()
+
+        replay = client.post(
+            "/orders", json={"interview_id": 1, "segments": [{"start_ms": 100, "end_ms": 300}]}
+        )
+        assert replay.status_code == 201
+        body = replay.json()
+        assert body["interview"]["used_ms"] == used_before["used_ms"] == 400
+        assert body["interview"]["settled_ms"] == 400
+        assert body["interview"]["pending_ms"] == 0
+
+        # 复播单结单：只落单据，额度不动
+        r = client.post(
+            f"/orders/{body['id']}/settlement",
+            json={"segments": [{"start_ms": 100, "end_ms": 300}]},
+        )
+        assert r.status_code == 200
+        assert r.json()["interview"]["used_ms"] == 400
+        assert r.json()["actual_segments"] == [{"start_ms": 100, "end_ms": 300}]
+
+    def test_pending_still_covered_by_other_order_kept(self, client):
+        make_interview(client, quota_ms=1000)
+        o1 = client.post(
+            "/orders", json={"interview_id": 1, "segments": [{"start_ms": 0, "end_ms": 600}]}
+        ).json()
+        client.post(
+            "/orders", json={"interview_id": 1, "segments": [{"start_ms": 400, "end_ms": 800}]}
+        )
+        # 结单 #1 只播 [0,200)：[200,400) 释放，[400,600) 仍被待播单覆盖，保留
+        r = client.post(
+            f"/orders/{o1['id']}/settlement",
+            json={"segments": [{"start_ms": 0, "end_ms": 200}]},
+        )
+        assert r.status_code == 200
+        interview = r.json()["interview"]
+        assert interview["used_ms"] == 600  # [0,200) 实播 + [200,800) 待播
+        assert interview["settled_ms"] == 200
+        assert interview["pending_ms"] == 400

@@ -57,6 +57,8 @@ class InterviewStatus(BaseModel):
     duration_ms: int
     quota_ms: int = Field(description="受访者同意公开的总毫秒数")
     used_ms: int = Field(description="当前已占用（按原录音位置去重）")
+    settled_ms: int = Field(description="其中已实播、永久占额的毫秒数")
+    pending_ms: int = Field(description="其中待播、尚未实播的毫秒数")
     remaining_ms: int = Field(description="访谈剩余额度")
 
 
