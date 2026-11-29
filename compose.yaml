@@ -1,0 +1,21 @@
+services:
+  api:
+    build: .
+    image: oral-history-excerpts:latest
+    ports:
+      - "8000:8000"
+    environment:
+      DB_PATH: /data/app.db
+      SEED_DEMO: "1"          # 置 "0" 可关闭示例访谈
+    volumes:
+      - excerpt-data:/data    # SQLite 数据持久化
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+volumes:
+  excerpt-data:

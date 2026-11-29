@@ -1,0 +1,9 @@
+.git
+.gitignore
+__pycache__/
+*.pyc
+tests/
+scripts/
+*.md
+!README.md
+.venv/
